@@ -36,6 +36,7 @@ public partial class MainWindow : Window
     };
     private readonly LaunchArgs _launchArgs;
     private readonly AppSettings _settings;
+    private readonly Task _playerStartup;
     private MpvPlayerHost? _player;
     private bool _playerReady;
     private bool _closing;
@@ -55,6 +56,10 @@ public partial class MainWindow : Window
     private const double StallReconnectSeconds = 8;
     /// <summary>True after at least one file-loaded (stall watchdog only for live that was playing).</summary>
     private bool _everStartedPlayback;
+    private readonly record struct PlaybackStats(
+        (int W, int H)? VideoSize, double? Fps, int? BitrateKbps, double? Position);
+    // Null until the first playback-restart event for the current stream.
+    private PlaybackStats? _stats;
 
     private readonly ObservableCollection<CommentItem> _comments = new();
     /// <summary>
@@ -195,14 +200,17 @@ public partial class MainWindow : Window
     public MainWindow(LaunchArgs launchArgs)
     {
         _launchArgs = launchArgs ?? LaunchArgs.Parse(Array.Empty<string>());
-        _settings = AppSettings.Load();
-        _bbsWriter = new BbsWriter(userAgent: _settings.BbsUserAgent);
+        // Overlap disk access and native binding with WPF/WinForms construction.
+        var mpvLoad = Task.Run(() => MpvNative.Load());
+        var settingsLoad = Task.Run(AppSettings.Load);
         _logPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DSPlayer",
             "player.log");
 
         InitializeComponent();
+        _settings = settingsLoad.GetAwaiter().GetResult();
+        _bbsWriter = new BbsWriter(userAgent: _settings.BbsUserAgent);
         WriteVoiceBox.ItemsSource = WriteVoiceOptions;
         WriteVoiceBox.SelectedIndex = 0;
         WriteVoiceBox.Visibility = _settings.ShowWriteVoiceSelector ? Visibility.Visible : Visibility.Collapsed;
@@ -232,6 +240,8 @@ public partial class MainWindow : Window
         ApplyStampCastSettings();
         ApplyCommentFont();
         ApplyUiTheme(); // chrome + always ends with ApplyCommentListTheme()
+        // Set the initial line height before layout so it never grows the saved window.
+        WriteBox.MinHeight = WriteBox.Height = WriteButton.Height = WriteBoxSingleLineHeight;
         ApplySavedWindowPlacement();
         Topmost = _settings.AlwaysOnTop;
         MenuAlwaysOnTop.IsChecked = Topmost;
@@ -268,6 +278,9 @@ public partial class MainWindow : Window
         WriteLog("channelId: " + (_launchArgs.ChannelId ?? "(null)"));
         WriteLog("bbs interval=" + _settings.BbsIntervalSeconds + "s ua=" + _settings.BbsUserAgent);
 
+        // The WinForms panel can create its HWND now. Connect during WPF's first
+        // layout, but wait for the owner window before attaching the overlay.
+        _playerStartup = StartPlayerAsync(mpvLoad);
         Loaded += MainWindow_Loaded;
         StateChanged += (_, _) => UpdateMaximizeButtonGlyph();
     }
@@ -351,36 +364,23 @@ public partial class MainWindow : Window
         return _videoChrome!.Visible && _videoChrome.IsMouseOverChrome(client);
     }
 
-    private void UpdateVideoChromeHover(System.Drawing.Point screen)
+    private bool UpdateVideoChromeHover(System.Drawing.Point screen)
     {
-        if (_videoChrome is null || PlayerPanel.IsDisposed) return;
+        if (_videoChrome is null || PlayerPanel.IsDisposed) return false;
 
+        var show = IsPointerInVideoChromeZone(screen);
         try
         {
-            if (!TryGetVideoChromeClientPoint(screen, out var client))
-            {
-                _videoChrome.HideChrome();
-                return;
-            }
-
-            var size = PlayerPanel.ClientSize;
-            var overChrome = _videoChrome.Visible && _videoChrome.IsMouseOverChrome(client);
-            var inHot = VideoChromeOverlay.IsInHotZone(client, size);
-
-            if (inHot || overChrome)
-            {
+            if (show && !_videoChrome.Visible)
                 _videoChrome.ShowChrome();
-                _videoChrome.RaiseAboveOwner();
-            }
-            else
-            {
+            else if (!show && _videoChrome.Visible)
                 _videoChrome.HideChrome();
-            }
         }
         catch
         {
             // ignore
         }
+        return show;
     }
 
     private void ApplySavedWindowPlacement()
@@ -556,10 +556,9 @@ public partial class MainWindow : Window
 
         var screen = WinForms.Control.MousePosition;
         UpdateFullscreenChromeFromPointer(screen);
-        UpdateVideoChromeHover(screen);
 
         // --- Chrome hot zone wins over resize / drag (本家: 右上は矢印＋ボタン) ---
-        if (IsPointerInVideoChromeZone(screen))
+        if (UpdateVideoChromeHover(screen))
         {
             Mouse.OverrideCursor = System.Windows.Input.Cursors.Arrow;
             _pendingDragHt = 0;
@@ -678,7 +677,7 @@ public partial class MainWindow : Window
         if (_initialAspectApplied || _isFullscreen || WindowState != WindowState.Normal)
             return;
 
-        var size = _player?.GetVideoSize();
+        var size = _stats?.VideoSize;
         if (size is not { W: > 0, H: > 0 })
             return;
 
@@ -722,30 +721,43 @@ public partial class MainWindow : Window
         WriteLog($"initial aspect layout {size.Value.W}x{size.Value.H} ar={ar:0.###} → window {winW:0}x{winH:0}");
     }
 
+    private async Task StartPlayerAsync(Task mpvLoad)
+    {
+        await mpvLoad;
+        if (_closing) return;
+        InitializePlayer();
+        if (_launchArgs.HasStream)
+            BeginPlaybackWithRetry();
+        else
+        {
+            StatusText.Text = "ストリームURLがありません";
+            WriteLog("no stream url parsed");
+        }
+    }
+
     private async void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        Loaded -= MainWindow_Loaded;
         try
         {
-            InitializePlayer();
-            if (_launchArgs.HasStream)
-                BeginPlaybackWithRetry();
-            else
-            {
-                StatusText.Text = "ストリームURLがありません";
-                WriteLog("no stream url parsed");
-            }
-
+            await _playerStartup;
+            if (_closing) return;
             UpdateVolumeText();
-            UpdateWriteBoxHeight();
-            EnsureNewHighlightTimer();
+            // Let the first frame of the window render before secondary UI work.
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            if (_closing) return;
+            EnsureVideoChromeOverlay();
+            ScheduleVideoChromeZOrderBoost();
             StartTimers();
             StartPointerInteractionTimer();
             await StartBbsAsync().ConfigureAwait(true);
+            if (_closing) return;
             await RefreshChannelInfoAsync().ConfigureAwait(true);
-            RefreshStatusBar();
+            if (!_closing) RefreshStatusBar();
         }
         catch (Exception ex)
         {
+            if (_closing) return;
             WriteLog("init error: " + ex);
             StatusText.Text = "初期化エラー: " + ex.Message;
             System.Windows.MessageBox.Show(this, ex.Message + "\n\nログ: " + _logPath,
@@ -760,7 +772,7 @@ public partial class MainWindow : Window
         _statsTimer.Tick += (_, _) =>
         {
             if (_closing) return;
-            UpdateVideoAspectFromMpv();
+            if (_stats.HasValue) UpdatePlaybackStats();
             CheckLivePlaybackHealth();
             RefreshStatusBar();
         };
@@ -777,9 +789,14 @@ public partial class MainWindow : Window
         _channelTimer.Start();
     }
 
-    private void UpdateVideoAspectFromMpv()
+    private void UpdatePlaybackStats()
     {
-        var size = _player?.GetVideoSize();
+        // mpv property reads are synchronous. Share one sample between the
+        // status bar, aspect ratio and stall watchdog, and skip opening streams.
+        if (_player is null || _reconnectPending) return;
+        _stats = new PlaybackStats(_player.GetVideoSize(), _player.GetFps(),
+            _player.GetReceivedBitrateKbps(), _player.GetTimePos());
+        var size = _stats.Value.VideoSize;
         if (size is not { W: > 0, H: > 0 })
             return;
         var ar = (double)size.Value.W / size.Value.H;
@@ -981,7 +998,7 @@ public partial class MainWindow : Window
         // Received bitrate (packet flow), not channel.xml BitrateKbps
         if (_launchArgs.HasStream && _player is not null)
         {
-            var recv = _player.GetReceivedBitrateKbps();
+            var recv = _stats?.BitrateKbps;
             if (recv is > 0)
                 parts.Add(recv.Value + "kbps");
             else if (!_reconnectPending)
@@ -989,7 +1006,7 @@ public partial class MainWindow : Window
             // while reconnecting, left status often already says 再接続 — skip noisy 0kbps
         }
 
-        var fps = _player?.GetFps();
+        var fps = _stats?.Fps;
         if (fps is > 0.1)
             parts.Add(fps.Value.ToString("0.#", CultureInfo.InvariantCulture) + "fps");
         return parts;
@@ -998,10 +1015,10 @@ public partial class MainWindow : Window
     private List<string> BuildRightStatusParts()
     {
         var parts = new List<string>();
-        var size = _player?.GetVideoSize();
+        var size = _stats?.VideoSize;
         if (size is { W: > 0, H: > 0 })
             parts.Add(size.Value.W + "x" + size.Value.H);
-        var pos = _player?.GetTimePos();
+        var pos = _stats?.Position;
         var elapsed = pos is >= 0 ? TimeSpan.FromSeconds(pos.Value) : DateTime.UtcNow - _playStartedUtc;
         if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
         parts.Add(FormatDuration(elapsed));
@@ -1346,21 +1363,25 @@ public partial class MainWindow : Window
 
     private void EnsureNewHighlightTimer()
     {
-        if (_newHighlightTimer is not null) return;
-        _newHighlightTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
-        _newHighlightTimer.Tick += (_, _) => ExpireNewHighlights();
+        if (_newHighlightTimer is null)
+        {
+            _newHighlightTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _newHighlightTimer.Tick += (_, _) => ExpireNewHighlights();
+        }
         _newHighlightTimer.Start();
     }
 
     private void ExpireNewHighlights()
     {
-        if (_comments.Count == 0) return;
         var now = DateTime.UtcNow;
+        var active = false;
         foreach (var c in _comments)
         {
             if (c.IsNew && now >= c.HighlightUntilUtc)
                 c.IsNew = false;
+            active |= c.IsNew;
         }
+        if (!active) _newHighlightTimer?.Stop();
     }
 
     private void RebuildCommentsFromTail(IReadOnlyList<BbsPost> all, bool highlightNew)
@@ -1535,18 +1556,15 @@ public partial class MainWindow : Window
                 ContentRow.Height = new GridLength(_frozenContentHeight, GridUnitType.Pixel);
             }
 
-            // Set write box first, then grow the window by the bar's real delta
-            // (first Enter used to clip because the theoretical line-step was short).
-            var barBefore = WriteBar.ActualHeight;
+            // Lay out the new line before growing the window to avoid clipping.
+            // Use the explicit box heights: the bar can be rounded or clipped
+            // during this intermediate pass, causing drift after repeated edits.
             WriteBox.Height = targetHeight;
-            try { WriteBox.UpdateLayout(); WriteBar.UpdateLayout(); } catch { /* ignore */ }
-            var barDelta = WriteBar.ActualHeight - barBefore;
-            if (Math.Abs(barDelta) < 0.5)
-                barDelta = delta;
+            WriteBar.UpdateLayout();
 
             var work = SystemParameters.WorkArea;
-            var newWindowH = Height + barDelta;
-            if (barDelta > 0)
+            var newWindowH = Height + delta;
+            if (delta > 0)
                 newWindowH = Math.Min(newWindowH, Math.Max(MinHeight, work.Bottom - Top));
             else
                 newWindowH = Math.Max(MinHeight, newWindowH);
@@ -2189,6 +2207,7 @@ public partial class MainWindow : Window
             // Brief visual pulse via IsNew
             var prevNew = target.IsNew;
             target.IsNew = true;
+            EnsureNewHighlightTimer();
             Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
             {
                 try { CommentList.ScrollIntoView(target); } catch { /* ignore */ }
@@ -2287,15 +2306,13 @@ public partial class MainWindow : Window
         _player = new MpvPlayerHost();
         _player.Log += (_, msg) => WriteLog(msg);
         _player.FileLoaded += OnPlayerFileLoaded;
+        _player.PlaybackRestarted += OnPlayerPlaybackRestarted;
         _player.EndFile += OnPlayerEndFile;
 
         _player.Initialize(hwnd);
         if (_settings.SaveVolume)
             _player.SetVolume(_settings.SavedVolume);
         _playerReady = true;
-        // Owned overlay (not child of wid panel — mpv D3D covers GDI siblings)
-        EnsureVideoChromeOverlay();
-        ScheduleVideoChromeZOrderBoost();
     }
 
     private void OnPlayerFileLoaded(object? sender, EventArgs e)
@@ -2315,23 +2332,23 @@ public partial class MainWindow : Window
             _lastPlaybackProgressUtc = DateTime.UtcNow;
             _lastProgressTimePos = null;
             _initialAspectApplied = _settings.SaveWindowPlacement && _settings.HasWindowPlacement;
-            UpdateVideoAspectFromMpv();
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
-            {
-                if (_closing) return;
-                UpdateVideoAspectFromMpv();
-                ApplyInitialAspectLayout();
-                Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(() =>
-                {
-                    if (!_closing && !_initialAspectApplied)
-                        ApplyInitialAspectLayout();
-                }));
-            }));
-            ScheduleVideoChromeZOrderBoost();
-            StatusText.Text = "再生中";
-            RefreshStatusBar();
+            _stats = null;
             WriteLog("file-loaded ok");
         });
+    }
+
+    private void OnPlayerPlaybackRestarted(object? sender, EventArgs e)
+    {
+        // FileLoaded can precede GPU and audio initialization. Reading properties
+        // there can block the UI until mpv signals playback-restart.
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (_closing || _reconnectPending || _loadAttempts > 0 || _stats.HasValue) return;
+            UpdatePlaybackStats();
+            ApplyInitialAspectLayout();
+            ScheduleVideoChromeZOrderBoost();
+            RefreshStatusBar();
+        }, DispatcherPriority.Loaded);
     }
 
     private void OnPlayerEndFile(object? sender, EndFileEventArgs args)
@@ -2341,6 +2358,7 @@ public partial class MainWindow : Window
         {
             if (_closing) return;
             WriteLog("end-file: " + args.Reason + " " + (args.ErrorMessage ?? ""));
+            _stats = null;
             // quit = intentional teardown
             if (string.Equals(args.Reason, "quit", StringComparison.OrdinalIgnoreCase))
                 return;
@@ -2371,23 +2389,24 @@ public partial class MainWindow : Window
         if (_reconnectPending || _suppressEndFileRetry) return;
         // Only watch stalls after we have actually played once (initial connect uses end-file / load errors)
         if (!_everStartedPlayback) return;
+        // Still allow the watchdog to recover a stalled open after the normal grace period.
+        if (!_stats.HasValue && (DateTime.UtcNow - _lastPlaybackProgressUtc).TotalSeconds < StallReconnectSeconds)
+            return;
 
         try
         {
             // User pause: do not treat as disconnect
             var pauseProp = _player.GetProperty("pause");
+            var buffering = _player.IsPausedForCache();
             if (string.Equals(pauseProp, "yes", StringComparison.OrdinalIgnoreCase)
-                && !_player.IsPausedForCache())
+                && !buffering)
             {
                 _lastPlaybackProgressUtc = DateTime.UtcNow;
                 return;
             }
 
-            var recv = _player.GetReceivedBitrateKbps();
-            var timePos = _player.GetTimePos();
-            var idle = _player.IsCoreIdle();
-            var eof = _player.IsEofReached();
-            var buffering = _player.IsPausedForCache();
+            var recv = _stats?.BitrateKbps;
+            var timePos = _stats?.Position;
 
             var progressed = false;
             if (recv is > 0)
@@ -2414,6 +2433,8 @@ public partial class MainWindow : Window
                 return;
 
             // Idle/eof with no packets, or frozen last-frame with 0kbps for too long
+            var idle = _player.IsCoreIdle();
+            var eof = _player.IsEofReached();
             if (idle || eof || recv is null or 0)
             {
                 WriteLog($"stall watchdog: idle={idle} eof={eof} recv={recv?.ToString() ?? "null"} " +
@@ -2489,6 +2510,7 @@ public partial class MainWindow : Window
     private void TryLoadOnce()
     {
         if (_closing || _player is null || !_launchArgs.HasStream) return;
+        _stats = null;
         _loadAttempts++;
         _reconnectPending = false; // attempt in flight (stall watchdog uses generation / pending flag)
         _lastPlaybackProgressUtc = DateTime.UtcNow;
@@ -2802,7 +2824,6 @@ public partial class MainWindow : Window
         ApplyStampCastSettings();
         ApplyCommentFont();
         ApplyUiTheme(); // includes ApplyCommentListTheme at end
-        ApplyCommentListTheme();
         RefreshAllCommentHeaders();
         RefreshStatusBar();
         WriteLog("settings applied: ui=" + _settings.UiTheme +
@@ -3813,6 +3834,7 @@ public partial class MainWindow : Window
             if (_player is not null)
             {
                 _player.FileLoaded -= OnPlayerFileLoaded;
+                _player.PlaybackRestarted -= OnPlayerPlaybackRestarted;
                 _player.EndFile -= OnPlayerEndFile;
                 _player.Stop();
                 _player.Dispose();

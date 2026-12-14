@@ -28,6 +28,7 @@ public sealed class MpvPlayerHost : IDisposable
 
     public event EventHandler<string>? Log;
     public event EventHandler? FileLoaded;
+    public event EventHandler? PlaybackRestarted;
     public event EventHandler<EndFileEventArgs>? EndFile;
 
     public void Initialize(IntPtr hwnd, string? libMpvPath = null)
@@ -366,6 +367,9 @@ public sealed class MpvPlayerHost : IDisposable
                     case MpvNative.MpvEventFileLoaded:
                         FileLoaded?.Invoke(this, EventArgs.Empty);
                         break;
+                    case MpvNative.MpvEventPlaybackRestart:
+                        PlaybackRestarted?.Invoke(this, EventArgs.Empty);
+                        break;
                     case MpvNative.MpvEventEndFile:
                         HandleEndFile(ev);
                         break;
@@ -467,6 +471,7 @@ public sealed class MpvPlayerHost : IDisposable
         // Drop handlers so late events cannot reach a closed UI
         try { Log = null; } catch { /* ignore */ }
         try { FileLoaded = null; } catch { /* ignore */ }
+        try { PlaybackRestarted = null; } catch { /* ignore */ }
         try { EndFile = null; } catch { /* ignore */ }
 
         lock (_sync)

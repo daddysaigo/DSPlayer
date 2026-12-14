@@ -159,7 +159,6 @@ public sealed class VideoChromeOverlay : Form
 
         Visible = false;
         SyncToVideoPanel();
-        _syncTimer.Start();
     }
 
     private void OnVideoResized(object? sender, EventArgs e) => SyncToVideoPanel();
@@ -211,6 +210,7 @@ public sealed class VideoChromeOverlay : Form
         SyncToVideoPanel();
         if (!Visible)
             Visible = true;
+        _syncTimer.Start();
         RaiseAboveOwner();
         try
         {
@@ -223,6 +223,7 @@ public sealed class VideoChromeOverlay : Form
     public void HideChrome()
     {
         if (IsDisposed) return;
+        _syncTimer.Stop();
         if (Visible)
             Visible = false;
     }

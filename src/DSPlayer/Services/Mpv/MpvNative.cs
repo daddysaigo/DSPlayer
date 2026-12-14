@@ -218,6 +218,7 @@ internal static class MpvNative
     public const int MpvEventFileLoaded = 8;
     public const int MpvEventIdle = 11;
     public const int MpvEventTick = 14;
+    public const int MpvEventPlaybackRestart = 21;
     public const int MpvEventPropertyChange = 22;
 
     [StructLayout(LayoutKind.Sequential)]
