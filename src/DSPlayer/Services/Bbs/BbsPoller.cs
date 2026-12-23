@@ -109,10 +109,10 @@ public sealed class BbsPoller : IDisposable
 
     private async Task LoopAsync(CancellationToken ct)
     {
-        // Subject list once at start
-        try { await RefreshSubjectsAsync(ct).ConfigureAwait(false); } catch { /* ignore */ }
-
+        // Subject list once at start. Comments do not wait for it.
+        var subjects = RefreshSubjectsAsync(ct);
         await TickAsync(ct).ConfigureAwait(false);
+        try { await subjects.ConfigureAwait(false); } catch { /* ignore */ }
 
         using var timer = new PeriodicTimer(_interval);
         try

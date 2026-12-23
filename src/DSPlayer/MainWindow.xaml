@@ -106,13 +106,7 @@
         <DataTemplate x:Key="CommentItemTemplateFlat">
             <StackPanel>
                 <ctrl:CommentHeaderBlock
-                         Number="{Binding Number}"
-                         NameText="{Binding NameText}"
-                         DateId="{Binding DateId}"
-                         ShowNumber="{Binding ShowNumber}"
-                         ShowName="{Binding ShowName}"
-                         ShowDate="{Binding ShowDate}"
-                         IdCount="{Binding IdCount}"
+                         Header="{Binding Header}"
                          Foreground="{DynamicResource HeaderForeground}"
                          FontFamily="{DynamicResource HeaderFontFamily}"
                          FontSize="{DynamicResource HeaderFontSize}"
@@ -202,13 +196,8 @@
                                MouseLeftButtonUp="ResBadge_MouseLeftButtonUp"/>
                 </Border>
                 <ctrl:CommentHeaderBlock Grid.Row="0" Grid.Column="1"
-                         Number="{Binding Number}"
-                         NameText="{Binding NameText}"
-                         DateId="{Binding DateId}"
+                         Header="{Binding Header}"
                          ShowNumber="False"
-                         ShowName="{Binding ShowName}"
-                         ShowDate="{Binding ShowDate}"
-                         IdCount="{Binding IdCount}"
                          Foreground="{DynamicResource HeaderForeground}"
                          FontFamily="{DynamicResource HeaderFontFamily}"
                          FontSize="{DynamicResource HeaderFontSize}"

@@ -307,12 +307,15 @@ public sealed class UiTheme
 
     public static string NormalizeId(string? id) => FromId(id).Id;
 
-    public MediaBrush Brush(MediaColor c)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<MediaColor, MediaBrush> Brushes = new();
+
+    /// <summary>Frozen and shared: assigning the same color again is then a no-op for WPF, not a repaint.</summary>
+    public MediaBrush Brush(MediaColor c) => Brushes.GetOrAdd(c, static color =>
     {
-        var b = new MediaBrush(c);
+        var b = new MediaBrush(color);
         if (b.CanFreeze) b.Freeze();
         return b;
-    }
+    });
 
     private static MediaColor Rgb(byte r, byte g, byte b) =>
         MediaColor.FromRgb(r, g, b);

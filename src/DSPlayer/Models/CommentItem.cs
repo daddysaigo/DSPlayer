@@ -4,17 +4,23 @@ using DSPlayer.Services.Bbs;
 
 namespace DSPlayer.Models;
 
+/// <summary>Everything the header line shows. One immutable value, so one change means one redraw.</summary>
+public sealed record CommentHeader(
+    int Number,
+    string? NameText,
+    string? DateId,
+    string? PosterId,
+    int IdCount,
+    bool ShowNumber,
+    bool ShowName,
+    bool ShowDate);
+
 /// <summary>UI row for one BBS post (supports new-post highlight + formatted header).</summary>
 public sealed class CommentItem : INotifyPropertyChanged
 {
     private bool _isNew;
-    private string _displayHeader = "";
-    private string _displayHeaderNoNumber = "";
+    private CommentHeader _header;
     private bool _showResBadge;
-    private bool _showNumber = true;
-    private bool _showName = true;
-    private bool _showDate = true;
-    private int _idCount;
 
     public CommentItem(BbsPost post, AppSettings settings, bool isNew = false)
     {
@@ -24,6 +30,7 @@ public sealed class CommentItem : INotifyPropertyChanged
             _isNew = true;
             HighlightUntilUtc = DateTime.UtcNow.AddSeconds(8);
         }
+        _header = new CommentHeader(post.Number, post.Name, post.DateId, post.PosterId, 0, true, true, true);
         RefreshHeader(settings);
     }
 
@@ -35,25 +42,16 @@ public sealed class CommentItem : INotifyPropertyChanged
     public string DateId => Post.DateId;
     public string? PosterId => Post.PosterId;
 
-    public string DisplayHeader
-    {
-        get => _displayHeader;
-        private set
-        {
-            if (_displayHeader == value) return;
-            _displayHeader = value;
-            OnPropertyChanged();
-        }
-    }
+    /// <summary>Plain-text header, used when copying comments.</summary>
+    public string DisplayHeader { get; private set; } = "";
 
-    /// <summary>Header without res# (Grok theme shows number in a separate pill).</summary>
-    public string DisplayHeaderNoNumber
+    public CommentHeader Header
     {
-        get => _displayHeaderNoNumber;
+        get => _header;
         private set
         {
-            if (_displayHeaderNoNumber == value) return;
-            _displayHeaderNoNumber = value;
+            if (_header == value) return;
+            _header = value;
             OnPropertyChanged();
         }
     }
@@ -69,47 +67,13 @@ public sealed class CommentItem : INotifyPropertyChanged
         }
     }
 
-    public bool ShowNumber
-    {
-        get => _showNumber;
-        private set
-        {
-            if (_showNumber == value) return;
-            _showNumber = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public bool ShowName
-    {
-        get => _showName;
-        private set
-        {
-            if (_showName == value) return;
-            _showName = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public bool ShowDate
-    {
-        get => _showDate;
-        private set
-        {
-            if (_showDate == value) return;
-            _showDate = value;
-            OnPropertyChanged();
-        }
-    }
-
     public int IdCount
     {
-        get => _idCount;
+        get => _header.IdCount;
         set
         {
-            if (_idCount == value) return;
-            _idCount = value;
-            OnPropertyChanged();
+            if (_header.IdCount != value)
+                Header = _header with { IdCount = value };
         }
     }
 
@@ -132,11 +96,13 @@ public sealed class CommentItem : INotifyPropertyChanged
     public void RefreshHeader(AppSettings settings)
     {
         DisplayHeader = settings.FormatResHeader(Post, includeNumber: true);
-        DisplayHeaderNoNumber = settings.FormatResHeader(Post, includeNumber: false);
         ShowResBadge = settings.ShowResNumber;
-        ShowNumber = settings.ShowResNumber;
-        ShowName = settings.ShowResName;
-        ShowDate = settings.ShowResDate;
+        Header = _header with
+        {
+            ShowNumber = settings.ShowResNumber,
+            ShowName = settings.ShowResName,
+            ShowDate = settings.ShowResDate,
+        };
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;

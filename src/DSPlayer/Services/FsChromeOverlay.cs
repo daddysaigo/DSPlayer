@@ -146,7 +146,6 @@ public sealed class FsChromeOverlay : Form
         Visible = false;
         _fixedContentPx = 0;
         SyncToMonitor();
-        _syncTimer.Start();
     }
 
     public void Detach()
@@ -276,6 +275,7 @@ public sealed class FsChromeOverlay : Form
 
         SyncToMonitor();
         Visible = true;
+        _syncTimer.Start();
         // Second pass after Visible so ActualHeight of WriteBar/InfoBar is real
         SyncToMonitor();
         RaiseAboveOwner();
@@ -290,6 +290,7 @@ public sealed class FsChromeOverlay : Form
     public void HideChrome()
     {
         if (IsDisposed) return;
+        _syncTimer.Stop();
 
         // Always drop focus — click-to-type must not pin the bar after mouse leaves
         try

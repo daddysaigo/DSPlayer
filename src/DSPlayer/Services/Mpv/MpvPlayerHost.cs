@@ -15,6 +15,8 @@ public sealed class MpvPlayerHost : IDisposable
     private bool _disposed;
     private double _volume = 0;
     private bool _muted;
+    /// <summary>Event-loop thread only.</summary>
+    private readonly LogThrottle _logThrottle = new();
 
     public bool IsInitialized => _handle != IntPtr.Zero;
 
@@ -435,7 +437,10 @@ public sealed class MpvPlayerHost : IDisposable
 
             // Surface warn/error/fatal to UI path
             if (level is "error" or "fatal" or "warn" or "warning")
-                Log?.Invoke(this, "[" + level + "] " + prefix + ": " + text);
+            {
+                if (_logThrottle.Filter("[" + level + "] " + prefix + ": " + text, DateTime.UtcNow) is { } line)
+                    Log?.Invoke(this, line);
+            }
             else
                 System.Diagnostics.Debug.WriteLine("[mpv " + level + "] " + prefix + ": " + text);
         }

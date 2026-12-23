@@ -22,12 +22,11 @@ namespace DSPlayer.Models;
 ///   "https://.../read.cgi/..."
 /// </code>
 /// </summary>
-public sealed class LaunchArgs
+public sealed partial class LaunchArgs
 {
     // /stream/ or /pls/ + 32-hex ChannelID, optional query (tip=...)
-    private static readonly Regex PeerCastMediaRegex = new(
-        @"^https?://[^/\s]+/(?<kind>stream|pls)/(?<id>[0-9a-fA-F]{32})(?<query>\?[^#\s]*)?",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"^https?://[^/\s]+/(?<kind>stream|pls)/(?<id>[0-9a-fA-F]{32})(?<query>\?[^#\s]*)?", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex PeerCastMediaRegex();
 
     public string? StreamUrl { get; init; }
     /// <summary>URL actually passed to the player engine (pls converted to stream when needed).</summary>
@@ -220,7 +219,7 @@ public sealed class LaunchArgs
     {
         if (!LooksLikeHttpUrl(value))
             return false;
-        if (PeerCastMediaRegex.IsMatch(value))
+        if (PeerCastMediaRegex().IsMatch(value))
             return true;
         // Non-standard id length still counts if path is stream/pls
         return value.Contains("/stream/", StringComparison.OrdinalIgnoreCase)
@@ -260,7 +259,7 @@ public sealed class LaunchArgs
         if (string.IsNullOrWhiteSpace(mediaUrl))
             return null;
 
-        var match = PeerCastMediaRegex.Match(mediaUrl);
+        var match = PeerCastMediaRegex().Match(mediaUrl);
         return match.Success ? match.Groups["id"].Value : null;
     }
 

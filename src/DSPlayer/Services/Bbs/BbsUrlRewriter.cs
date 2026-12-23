@@ -5,20 +5,29 @@ namespace DSPlayer.Services.Bbs;
 /// <summary>
 /// PCRPlayer.xml &lt;board&gt;&lt;url&gt; rewrite rules (enabled defaults).
 /// </summary>
-public static class BbsUrlRewriter
+public static partial class BbsUrlRewriter
 {
     private static readonly (Regex Pattern, string Replacement)[] Rules =
     {
         // したらば旧ドメイン
-        (new Regex(@"jbbs\.livedoor\.jp/", RegexOptions.Compiled | RegexOptions.IgnoreCase),
+        (LivedoorHost(),
             "jbbs.shitaraba.net/"),
         // Lite 版アドレス
-        (new Regex(@"jbbs\.shitaraba\.net/bbs/lite/", RegexOptions.Compiled | RegexOptions.IgnoreCase),
+        (LitePath(),
             "jbbs.shitaraba.net/bbs/"),
         // subject.cgi → 板トップ
-        (new Regex(@"jbbs\.shitaraba\.net/bbs/subject\.cgi/", RegexOptions.Compiled | RegexOptions.IgnoreCase),
+        (SubjectCgi(),
             "jbbs.shitaraba.net/"),
     };
+
+    [GeneratedRegex(@"jbbs\.livedoor\.jp/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LivedoorHost();
+
+    [GeneratedRegex(@"jbbs\.shitaraba\.net/bbs/lite/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex LitePath();
+
+    [GeneratedRegex(@"jbbs\.shitaraba\.net/bbs/subject\.cgi/", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SubjectCgi();
 
     public static string Rewrite(string? url)
     {

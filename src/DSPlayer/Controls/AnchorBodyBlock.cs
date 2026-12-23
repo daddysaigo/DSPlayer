@@ -41,9 +41,16 @@ public sealed class AnchorBodyBlock : System.Windows.Controls.RichTextBox
     private static readonly System.Windows.Media.Brush AnchorBrush =
         new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x00, 0x55, 0xCC));
 
+    private static readonly System.Windows.Media.Brush BodySelectionBrush =
+        new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x66, 0x4A, 0x90, 0xD9));
+
+    /// <summary>Shared by every row; parsing it per row was most of the cost of creating one.</summary>
+    private static readonly ControlTemplate? CompactTemplate = TryCreateCompactTemplate();
+
     static AnchorBodyBlock()
     {
         if (AnchorBrush.CanFreeze) AnchorBrush.Freeze();
+        if (BodySelectionBrush.CanFreeze) BodySelectionBrush.Freeze();
     }
 
     public AnchorBodyBlock()
@@ -61,7 +68,7 @@ public sealed class AnchorBodyBlock : System.Windows.Controls.RichTextBox
         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         // Allow mouse selection without looking like an edit field
         CaretBrush = System.Windows.Media.Brushes.Transparent;
-        SelectionBrush = new SolidColorBrush(System.Windows.Media.Color.FromArgb(0x66, 0x4A, 0x90, 0xD9));
+        SelectionBrush = BodySelectionBrush;
         FocusVisualStyle = null;
         Document = new FlowDocument
         {
@@ -69,7 +76,8 @@ public sealed class AnchorBodyBlock : System.Windows.Controls.RichTextBox
             TextAlignment = TextAlignment.Left,
             IsHyphenationEnabled = false,
         };
-        TryApplyCompactTemplate();
+        if (CompactTemplate is not null)
+            Template = CompactTemplate;
         Loaded += (_, _) =>
         {
             ZeroDocumentInsets();
@@ -77,7 +85,7 @@ public sealed class AnchorBodyBlock : System.Windows.Controls.RichTextBox
         };
     }
 
-    private void TryApplyCompactTemplate()
+    private static ControlTemplate? TryCreateCompactTemplate()
     {
         try
         {
@@ -90,11 +98,13 @@ public sealed class AnchorBodyBlock : System.Windows.Controls.RichTextBox
                 "<ScrollViewer x:Name='PART_ContentHost' Margin='0' Padding='0' " +
                 "HorizontalScrollBarVisibility='Disabled' VerticalScrollBarVisibility='Disabled'/>" +
                 "</Border></ControlTemplate>";
-            Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(xaml);
+            var template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(xaml);
+            template.Seal();
+            return template;
         }
         catch
         {
-            // keep default template
+            return null; // keep default template
         }
     }
 

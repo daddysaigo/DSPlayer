@@ -7,7 +7,7 @@ namespace DSPlayer.Services.Bbs;
 /// Score is 0–100. The status bar always shows it, including 0.
 /// Tune <see cref="ScoreAnchors"/> when the curve needs a nudge — no other call sites change.
 /// </summary>
-public sealed class ThreadMomentum
+public sealed partial class ThreadMomentum
 {
     /// <summary>Posts older than this drop out of the window.</summary>
     public static readonly TimeSpan Window = TimeSpan.FromMinutes(5);
@@ -35,9 +35,8 @@ public sealed class ThreadMomentum
     };
 
     // 2026/08/09(日) 12:00:00.00 ID:Ab12Xy
-    private static readonly Regex PostedAt = new(
-        @"^(?<y>\d{4})/(?<m>\d{1,2})/(?<d>\d{1,2})(?:\([^)]*\))?\s*(?<h>\d{1,2}):(?<min>\d{2}):(?<s>\d{2})",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"^(?<y>\d{4})/(?<m>\d{1,2})/(?<d>\d{1,2})(?:\([^)]*\))?\s*(?<h>\d{1,2}):(?<min>\d{2}):(?<s>\d{2})")]
+    private static partial Regex PostedAt();
 
     private static readonly TimeZoneInfo Jst = ResolveJst();
 
@@ -108,7 +107,7 @@ public sealed class ThreadMomentum
         if (string.IsNullOrWhiteSpace(dateId))
             return null;
 
-        var m = PostedAt.Match(dateId.Trim());
+        var m = PostedAt().Match(dateId.Trim());
         if (!m.Success)
             return null;
 

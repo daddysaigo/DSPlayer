@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private bool _playerReady;
     private bool _closing;
     private readonly string _logPath;
+    private readonly PlayerLog _log;
     private CancellationTokenSource? _retryCts;
     private int _loadAttempts;
     private int _reconnectGeneration;
@@ -207,6 +208,7 @@ public partial class MainWindow : Window
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "DSPlayer",
             "player.log");
+        _log = new PlayerLog(_logPath);
 
         InitializeComponent();
         _settings = settingsLoad.GetAwaiter().GetResult();
@@ -533,25 +535,36 @@ public partial class MainWindow : Window
 
     private void StartPointerInteractionTimer()
     {
-        _pointerTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
-        _pointerTimer.Tick += (_, _) => PointerInteractionTick();
+        _pointerTimer = new DispatcherTimer { Interval = PointerPollActive };
+        _pointerTimer.Tick += (_, _) =>
+        {
+            // Full rate only while the pointer is on this player; otherwise just
+            // notice it arriving. Assigning Interval restarts the timer, so compare.
+            var interval = PointerInteractionTick() ? PointerPollActive : PointerPollIdle;
+            if (_pointerTimer is { } timer && timer.Interval != interval)
+                timer.Interval = interval;
+        };
         _pointerTimer.Start();
     }
 
-    private void PointerInteractionTick()
+    private static readonly TimeSpan PointerPollActive = TimeSpan.FromMilliseconds(16);
+    private static readonly TimeSpan PointerPollIdle = TimeSpan.FromMilliseconds(80);
+
+    /// <returns>True while the pointer is on this player (or driving autoscroll).</returns>
+    private bool PointerInteractionTick()
     {
         // Browser-style comment autoscroll: keep ScrollNS and scroll by pointer offset
         if (_commentAutoScroll)
         {
             TickCommentAutoScroll();
-            return;
+            return true;
         }
 
         if (!IsVisible || WindowState == WindowState.Minimized ||
             _settingsDialogOpen || (ContextMenu?.IsOpen == true) || ThreadPopup.IsOpen)
         {
             ClearPointerCursorState();
-            return;
+            return false;
         }
 
         var screen = WinForms.Control.MousePosition;
@@ -566,14 +579,14 @@ public partial class MainWindow : Window
             // Still track button state so we don't false-trigger drag later
             var downChrome = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
             _lbuttonWasDown = downChrome;
-            return;
+            return true;
         }
 
         // Only interact when the top-level window under the cursor is THIS player.
         if (!IsScreenPointOverOurTopLevel(screen.X, screen.Y))
         {
             ClearPointerCursorState();
-            return;
+            return false;
         }
 
         var video = GetVideoScreenRectPx();
@@ -597,11 +610,11 @@ public partial class MainWindow : Window
         {
             _pendingDragHt = 0;
             _videoDragActive = false;
-            return;
+            return true;
         }
 
         if (_isFullscreen || WindowState == WindowState.Maximized)
-            return;
+            return true;
 
         // Press: remember hit, do NOT start drag yet (preserve double-click)
         if (rising && ht != 0)
@@ -609,7 +622,7 @@ public partial class MainWindow : Window
             _pendingDragHt = ht;
             _pendingDragOrigin = screen;
             _videoDragActive = false;
-            return;
+            return true;
         }
 
         // Move while pressed past threshold → start window drag / resize
@@ -618,12 +631,12 @@ public partial class MainWindow : Window
             var dx = screen.X - _pendingDragOrigin.X;
             var dy = screen.Y - _pendingDragOrigin.Y;
             if (dx * dx + dy * dy < VideoDragThresholdPx * VideoDragThresholdPx)
-                return;
+                return true;
 
             try
             {
                 var hwnd = new WindowInteropHelper(this).Handle;
-                if (hwnd == IntPtr.Zero) return;
+                if (hwnd == IntPtr.Zero) return true;
                 _videoDragActive = true;
                 var dragHt = _pendingDragHt;
                 _pendingDragHt = 0;
@@ -635,6 +648,8 @@ public partial class MainWindow : Window
                 WriteLog("pointer interact: " + ex.Message);
             }
         }
+
+        return true;
     }
 
     private void ClearPointerCursorState()
@@ -809,10 +824,14 @@ public partial class MainWindow : Window
             _sizingHook.VideoAspect = ar;
     }
 
+    private bool _channelInfoLoading;
+
     private async Task RefreshChannelInfoAsync()
     {
-        if (string.IsNullOrWhiteSpace(_launchArgs.ChannelId))
+        // The timer ticks every 5s, but an unreachable PeerCast can take longer to time out.
+        if (_channelInfoLoading || string.IsNullOrWhiteSpace(_launchArgs.ChannelId))
             return;
+        _channelInfoLoading = true;
         try
         {
             var baseUrl = TryGetPeerCastBase(_launchArgs.PlaybackUrl ?? _launchArgs.StreamUrl);
@@ -827,6 +846,10 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             WriteLog("viewxml: " + ex.Message);
+        }
+        finally
+        {
+            _channelInfoLoading = false;
         }
     }
 
@@ -3846,18 +3869,13 @@ public partial class MainWindow : Window
 
         try { _statsTimer = null; _channelTimer = null; _pointerTimer = null; }
         catch { /* ignore */ }
+
+        _log.Dispose(); // last: flushes the queue
     }
 
     private void WriteLog(string message)
     {
-        try
-        {
-            var dir = Path.GetDirectoryName(_logPath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            File.AppendAllText(_logPath,
-                DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + message + Environment.NewLine);
-        }
-        catch { }
+        _log.Write(message);
         Debug.WriteLine("[DSPlayer] " + message);
     }
 

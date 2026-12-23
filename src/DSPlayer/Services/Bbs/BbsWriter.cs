@@ -17,7 +17,7 @@ public sealed class BbsWriteResult
     public int? RetryAfterSeconds { get; init; }
 }
 
-public sealed class BbsWriter : IDisposable
+public sealed partial class BbsWriter : IDisposable
 {
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
@@ -166,13 +166,11 @@ public sealed class BbsWriter : IDisposable
         catch { return Encoding.UTF8.GetString(bytes); }
     }
 
-    private static readonly Regex FloodRemainSeconds = new(
-        @"(\d+)\s*(?:秒|sec)\s*たたないと",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"(\d+)\s*(?:秒|sec)\s*たたないと", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FloodRemainSeconds();
 
-    private static readonly Regex FloodAnySeconds = new(
-        @"(\d+)\s*(?:秒|sec)",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"(\d+)\s*(?:秒|sec)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex FloodAnySeconds();
 
     /// <summary>Classify a write.cgi / bbs.cgi HTML (or plain) response.</summary>
     public static BbsWriteResult InterpretResponse(bool httpOk, string text, string kind)
@@ -331,11 +329,11 @@ public sealed class BbsWriter : IDisposable
 
     private static int? TryParseFloodSeconds(string text)
     {
-        var prefer = FloodRemainSeconds.Match(text);
+        var prefer = FloodRemainSeconds().Match(text);
         if (prefer.Success && TryReadSeconds(prefer.Groups[1].Value, out var remain))
             return remain;
 
-        var m = FloodAnySeconds.Match(text);
+        var m = FloodAnySeconds().Match(text);
         if (m.Success && TryReadSeconds(m.Groups[1].Value, out var n))
             return n;
         return null;

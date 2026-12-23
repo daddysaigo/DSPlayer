@@ -14,36 +14,30 @@ public enum BbsBoardKind
 /// <summary>
 /// Contact URL から掲示板種別・DAT/生取得 URL を解決する。
 /// </summary>
-public sealed class BbsThreadRef
+public sealed partial class BbsThreadRef
 {
     // Full thread: .../bbs/read.cgi/{category}/{board}/{thread}/
-    private static readonly Regex ShitarabaThread = new(
-        @"^https?://(?<host>[^/]*shitaraba\.[^/]+|[^/]*jbbs\.[^/]+|jbbs\.livedoor\.[^/]+)/(?:bbs/)?read\.cgi/(?<category>[^/]+)/(?<board>\d+)/(?<thread>\d+)/?",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^https?://(?<host>[^/]*shitaraba\.[^/]+|[^/]*jbbs\.[^/]+|jbbs\.livedoor\.[^/]+)/(?:bbs/)?read\.cgi/(?<category>[^/]+)/(?<board>\d+)/(?<thread>\d+)/?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ShitarabaThread();
 
     // Board only: https://jbbs.shitaraba.net/{category}/{board}/
-    private static readonly Regex ShitarabaBoard = new(
-        @"^https?://(?<host>[^/]*shitaraba\.[^/]+|[^/]*jbbs\.[^/]+|jbbs\.livedoor\.[^/]+)/(?<category>[a-zA-Z0-9_-]+)/(?<board>\d+)/?$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^https?://(?<host>[^/]*shitaraba\.[^/]+|[^/]*jbbs\.[^/]+|jbbs\.livedoor\.[^/]+)/(?<category>[a-zA-Z0-9_-]+)/(?<board>\d+)/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ShitarabaBoard();
 
     // Board via subject.cgi / without thread
-    private static readonly Regex ShitarabaBoardAlt = new(
-        @"^https?://(?<host>[^/]*shitaraba\.[^/]+|[^/]*jbbs\.[^/]+)/(?:bbs/)?(?:subject\.cgi|read\.cgi)/(?<category>[^/]+)/(?<board>\d+)/?$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^https?://(?<host>[^/]*shitaraba\.[^/]+|[^/]*jbbs\.[^/]+)/(?:bbs/)?(?:subject\.cgi|read\.cgi)/(?<category>[^/]+)/(?<board>\d+)/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex ShitarabaBoardAlt();
 
-    private static readonly Regex TwochRead = new(
-        @"^https?://(?<host>[^/]+)/(?:test/)?read\.cgi/(?<board>[^/]+)/(?<thread>\d+)/?",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^https?://(?<host>[^/]+)/(?:test/)?read\.cgi/(?<board>[^/]+)/(?<thread>\d+)/?", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TwochRead();
 
     // 2ch-style board via read.cgi without a thread id
-    private static readonly Regex TwochReadBoard = new(
-        @"^https?://(?<host>[^/]+)/(?:test/)?read\.cgi/(?<board>[^/]+)/?$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^https?://(?<host>[^/]+)/(?:test/)?read\.cgi/(?<board>[^/]+)/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TwochReadBoard();
 
     // 2ch-style board top or subject.txt: https://bbs.jpnkn.com/ubereats/
-    private static readonly Regex TwochBoard = new(
-        @"^https?://(?<host>[^/]+)/(?<board>[a-zA-Z0-9_-]+)(?:/(?:subject\.txt)?)?$",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    [GeneratedRegex(@"^https?://(?<host>[^/]+)/(?<board>[a-zA-Z0-9_-]+)(?:/(?:subject\.txt)?)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TwochBoard();
 
     public required string ContactUrl { get; init; }
     public BbsBoardKind Kind { get; init; }
@@ -86,7 +80,7 @@ public sealed class BbsThreadRef
         var scheme = url.StartsWith("https", StringComparison.OrdinalIgnoreCase) ? "https" : "http";
 
         // --- Shitaraba / JBBS thread ---
-        var st = ShitarabaThread.Match(url);
+        var st = ShitarabaThread().Match(url);
         if (st.Success && IsShitarabaHost(url))
         {
             return CreateShitaraba(
@@ -99,9 +93,9 @@ public sealed class BbsThreadRef
         }
 
         // --- Shitaraba board only ---
-        var sb = ShitarabaBoard.Match(url);
+        var sb = ShitarabaBoard().Match(url);
         if (!sb.Success)
-            sb = ShitarabaBoardAlt.Match(url);
+            sb = ShitarabaBoardAlt().Match(url);
 
         if (sb.Success && IsShitarabaHost(url))
         {
@@ -115,7 +109,7 @@ public sealed class BbsThreadRef
         }
 
         // --- 2ch-style thread (not shitaraba host) ---
-        var two = TwochRead.Match(url);
+        var two = TwochRead().Match(url);
         if (two.Success && !IsShitarabaHost(url))
         {
             var host = two.Groups["host"].Value;
@@ -126,7 +120,7 @@ public sealed class BbsThreadRef
         }
 
         // --- 2ch-style board via read.cgi (no thread) ---
-        var twoBoardRead = TwochReadBoard.Match(url);
+        var twoBoardRead = TwochReadBoard().Match(url);
         if (twoBoardRead.Success && !IsShitarabaHost(url))
         {
             return CreateTwoch(
@@ -137,7 +131,7 @@ public sealed class BbsThreadRef
         }
 
         // --- 2ch-style board top / subject.txt (jpnkn etc.) ---
-        var twoBoard = TwochBoard.Match(url);
+        var twoBoard = TwochBoard().Match(url);
         if (twoBoard.Success && !IsShitarabaHost(url) && IsLikelyTwochBoardHost(url))
         {
             return CreateTwoch(

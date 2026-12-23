@@ -21,16 +21,14 @@ public readonly record struct CommentSegment(
 /// Split a comment body into text, &gt;&gt;N anchors, and http(s)/ttp(s) URLs.
 /// Image vs link is extension-based — no network.
 /// </summary>
-public static class CommentBodyParser
+public static partial class CommentBodyParser
 {
-    private static readonly Regex AnchorRegex = new(
-        @"(>>|＞＞|>)(\d{1,4})",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"(>>|＞＞|>)(\d{1,4})")]
+    private static partial Regex AnchorRegex();
 
     // 2ch-style ttp/ttps (missing h) plus normal http(s)
-    private static readonly Regex UrlRegex = new(
-        @"(?i)h?ttps?://[^\s<>""'）\]】」』]+",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"(?i)h?ttps?://[^\s<>""'）\]】」』]+")]
+    private static partial Regex UrlRegex();
 
     private static readonly char[] TrailingPunct =
     {
@@ -45,14 +43,14 @@ public static class CommentBodyParser
 
         var hits = new List<(int Index, int Length, CommentSegment Seg)>(8);
 
-        foreach (Match m in AnchorRegex.Matches(text))
+        foreach (Match m in AnchorRegex().Matches(text))
         {
             if (!int.TryParse(m.Groups[2].Value, out var num) || num <= 0)
                 continue;
             hits.Add((m.Index, m.Length, new CommentSegment(CommentSegmentKind.Anchor, m.Value, ResNumber: num)));
         }
 
-        foreach (Match m in UrlRegex.Matches(text))
+        foreach (Match m in UrlRegex().Matches(text))
         {
             var raw = TrimTrailingPunct(m.Value);
             if (raw.Length < 8)

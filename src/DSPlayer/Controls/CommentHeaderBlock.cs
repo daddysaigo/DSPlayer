@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using DSPlayer.Models;
 using DSPlayer.Services.Bbs;
 
 namespace DSPlayer.Controls;
@@ -12,33 +13,14 @@ namespace DSPlayer.Controls;
 /// </summary>
 public sealed class CommentHeaderBlock : TextBlock
 {
-    public static readonly DependencyProperty NumberProperty =
-        DependencyProperty.Register(nameof(Number), typeof(int), typeof(CommentHeaderBlock),
-            new PropertyMetadata(0, OnAnyChanged));
-
-    public static readonly DependencyProperty NameTextProperty =
-        DependencyProperty.Register(nameof(NameText), typeof(string), typeof(CommentHeaderBlock),
+    public static readonly DependencyProperty HeaderProperty =
+        DependencyProperty.Register(nameof(Header), typeof(CommentHeader), typeof(CommentHeaderBlock),
             new PropertyMetadata(null, OnAnyChanged));
 
-    public static readonly DependencyProperty DateIdProperty =
-        DependencyProperty.Register(nameof(DateId), typeof(string), typeof(CommentHeaderBlock),
-            new PropertyMetadata(null, OnAnyChanged));
-
+    /// <summary>False where the template draws the res# itself (card badge).</summary>
     public static readonly DependencyProperty ShowNumberProperty =
         DependencyProperty.Register(nameof(ShowNumber), typeof(bool), typeof(CommentHeaderBlock),
             new PropertyMetadata(true, OnAnyChanged));
-
-    public static readonly DependencyProperty ShowNameProperty =
-        DependencyProperty.Register(nameof(ShowName), typeof(bool), typeof(CommentHeaderBlock),
-            new PropertyMetadata(true, OnAnyChanged));
-
-    public static readonly DependencyProperty ShowDateProperty =
-        DependencyProperty.Register(nameof(ShowDate), typeof(bool), typeof(CommentHeaderBlock),
-            new PropertyMetadata(true, OnAnyChanged));
-
-    public static readonly DependencyProperty IdCountProperty =
-        DependencyProperty.Register(nameof(IdCount), typeof(int), typeof(CommentHeaderBlock),
-            new PropertyMetadata(0, OnAnyChanged));
 
     public static readonly RoutedEvent LinkClickEvent = EventManager.RegisterRoutedEvent(
         nameof(LinkClick), RoutingStrategy.Bubble, typeof(EventHandler<HeaderLinkEventArgs>), typeof(CommentHeaderBlock));
@@ -57,46 +39,16 @@ public sealed class CommentHeaderBlock : TextBlock
         Focusable = false;
     }
 
-    public int Number
+    public CommentHeader? Header
     {
-        get => (int)GetValue(NumberProperty);
-        set => SetValue(NumberProperty, value);
-    }
-
-    public string? NameText
-    {
-        get => (string?)GetValue(NameTextProperty);
-        set => SetValue(NameTextProperty, value);
-    }
-
-    public string? DateId
-    {
-        get => (string?)GetValue(DateIdProperty);
-        set => SetValue(DateIdProperty, value);
+        get => (CommentHeader?)GetValue(HeaderProperty);
+        set => SetValue(HeaderProperty, value);
     }
 
     public bool ShowNumber
     {
         get => (bool)GetValue(ShowNumberProperty);
         set => SetValue(ShowNumberProperty, value);
-    }
-
-    public bool ShowName
-    {
-        get => (bool)GetValue(ShowNameProperty);
-        set => SetValue(ShowNameProperty, value);
-    }
-
-    public bool ShowDate
-    {
-        get => (bool)GetValue(ShowDateProperty);
-        set => SetValue(ShowDateProperty, value);
-    }
-
-    public int IdCount
-    {
-        get => (int)GetValue(IdCountProperty);
-        set => SetValue(IdCountProperty, value);
     }
 
     public event EventHandler<HeaderLinkEventArgs> LinkClick
@@ -126,30 +78,31 @@ public sealed class CommentHeaderBlock : TextBlock
     private void Rebuild()
     {
         Inlines.Clear();
+        if (Header is not { } h) return;
         var first = true;
 
-        if (ShowNumber && Number > 0)
+        if (ShowNumber && h.ShowNumber && h.Number > 0)
         {
             first = false;
             Inlines.Add(MakeLink(
-                Number.ToString(),
+                h.Number.ToString(),
                 HeaderLinkKind.ResNumber,
-                Number,
+                h.Number,
                 posterId: null,
-                "クリックで >>" + Number + " を引用"));
+                "クリックで >>" + h.Number + " を引用"));
         }
 
-        if (ShowName && !string.IsNullOrWhiteSpace(NameText))
+        if (h.ShowName && !string.IsNullOrWhiteSpace(h.NameText))
         {
             if (!first) Inlines.Add(new Run(" ："));
             first = false;
-            Inlines.Add(new Run(NameText));
+            Inlines.Add(new Run(h.NameText));
         }
 
-        var datePart = BbsPosterId.DateWithoutId(DateId);
-        var posterId = BbsPosterId.Extract(DateId);
+        var datePart = BbsPosterId.DateWithoutId(h.DateId);
+        var posterId = h.PosterId;
 
-        if (ShowDate && !string.IsNullOrWhiteSpace(datePart))
+        if (h.ShowDate && !string.IsNullOrWhiteSpace(datePart))
         {
             if (!first) Inlines.Add(new Run("："));
             first = false;
@@ -159,7 +112,7 @@ public sealed class CommentHeaderBlock : TextBlock
         if (!string.IsNullOrEmpty(posterId))
         {
             if (!first) Inlines.Add(new Run(" "));
-            var count = Math.Max(1, IdCount);
+            var count = Math.Max(1, h.IdCount);
             var (color, bold) = BbsIdCountStyle.ForCount(count);
             var brush = new SolidColorBrush(color);
             if (brush.CanFreeze) brush.Freeze();
@@ -168,7 +121,7 @@ public sealed class CommentHeaderBlock : TextBlock
             Inlines.Add(MakeLink(
                 idLabel,
                 HeaderLinkKind.PosterId,
-                Number,
+                h.Number,
                 posterId,
                 "ID:" + posterId + "  " + count + "レス",
                 brush,

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -24,6 +25,18 @@ public sealed class BbsClient : IDisposable
     /// <summary>Sticky thread id for board-only contacts (resolved once per session).</summary>
     private string? _stickyThreadId;
 
+    /// <summary>
+    /// Last parsed DAT. Most polls find nothing new, so an unchanged thread is
+    /// answered from here. Replaced as a whole; polls may overlap.
+    /// </summary>
+    private DatSnapshot? _lastDat;
+
+    private sealed record DatSnapshot(
+        string Url, byte[] Bytes, BbsFetchResult Result, string? ETag, DateTimeOffset? LastModified);
+
+    private readonly record struct Download(
+        byte[]? Bytes, string? Charset, string? ETag, DateTimeOffset? LastModified);
+
     public BbsClient(HttpClient? http = null, string? userAgent = null, bool normalizeMessages = true)
     {
         _normalizeMessages = normalizeMessages;
@@ -41,7 +54,11 @@ public sealed class BbsClient : IDisposable
 
     private static HttpClient CreateHttp(string userAgent)
     {
-        var c = new HttpClient();
+        var c = new HttpClient(new SocketsHttpHandler
+        {
+            // DATs are plain text and shrink to about a third.
+            AutomaticDecompression = DecompressionMethods.All,
+        });
         c.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", userAgent);
         c.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("*/*"));
         c.Timeout = TimeSpan.FromSeconds(15);
@@ -158,8 +175,21 @@ public sealed class BbsClient : IDisposable
 
     private async Task<BbsFetchResult> FetchDatAsync(BbsThreadRef thread, CancellationToken ct)
     {
-        var (bytes, charset) = await DownloadAsync(thread.DatUrl!, ct).ConfigureAwait(false);
-        var enc = BbsDatParser.GetEncoding(thread.Kind, bytes, charset);
+        var url = thread.DatUrl!;
+        var last = _lastDat;
+        if (last?.Url != url)
+            last = null;
+
+        var dl = await DownloadAsync(url, last, ct).ConfigureAwait(false);
+        if (last is not null && (dl.Bytes is null || dl.Bytes.AsSpan().SequenceEqual(last.Bytes)))
+        {
+            if (dl.Bytes is not null)
+                _lastDat = last with { ETag = dl.ETag, LastModified = dl.LastModified };
+            return last.Result;
+        }
+
+        var bytes = dl.Bytes!;
+        var enc = BbsDatParser.GetEncoding(thread.Kind, bytes, dl.Charset);
         var text = enc.GetString(bytes);
 
         IReadOnlyList<BbsPost> posts = thread.Kind == BbsBoardKind.Shitaraba
@@ -177,7 +207,7 @@ public sealed class BbsClient : IDisposable
         if (_normalizeMessages)
             posts = BbsMessageNormalizer.NormalizePosts(posts);
 
-        return new BbsFetchResult
+        var result = new BbsFetchResult
         {
             Posts = posts,
             ThreadTitle = title,
@@ -185,6 +215,9 @@ public sealed class BbsClient : IDisposable
             SourceKind = thread.Kind == BbsBoardKind.Shitaraba ? "rawmode/" + enc.WebName : "dat/" + enc.WebName,
             ResolvedThreadId = thread.ThreadId,
         };
+        if (posts.Count > 0)
+            _lastDat = new DatSnapshot(url, bytes, result, dl.ETag, dl.LastModified);
+        return result;
     }
 
     private async Task<BbsFetchResult> FetchHtmlAsync(BbsThreadRef thread, string url, CancellationToken ct)
@@ -244,9 +277,23 @@ public sealed class BbsClient : IDisposable
 
     private async Task<(byte[] Bytes, string? Charset)> DownloadAsync(string url, CancellationToken ct)
     {
+        var dl = await DownloadAsync(url, null, ct).ConfigureAwait(false);
+        return (dl.Bytes!, dl.Charset);
+    }
+
+    /// <summary>GET, conditional when <paramref name="last"/> has a validator. Null bytes mean 304.</summary>
+    private async Task<Download> DownloadAsync(string url, DatSnapshot? last, CancellationToken ct)
+    {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
+        if (last?.ETag is not null)
+            req.Headers.TryAddWithoutValidation("If-None-Match", last.ETag);
+        else if (last?.LastModified is not null)
+            req.Headers.IfModifiedSince = last.LastModified;
+
         using var resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct)
             .ConfigureAwait(false);
+        if (last is not null && resp.StatusCode == HttpStatusCode.NotModified)
+            return default;
         resp.EnsureSuccessStatusCode();
 
         string? charset = resp.Content.Headers.ContentType?.CharSet;
@@ -255,8 +302,17 @@ public sealed class BbsClient : IDisposable
             charset = charset.Trim().Trim('"');
 
         var bytes = await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
-        return (bytes, charset);
+
+        // Last-Modified has one-second resolution: a res posted later in that same second
+        // would be hidden behind a 304. Trust it only once the second is safely past.
+        var modified = resp.Content.Headers.LastModified;
+        if (modified is not null &&
+            !(resp.Headers.Date is { } served && served - modified.Value >= LastModifiedGrace))
+            modified = null;
+        return new Download(bytes, charset, resp.Headers.ETag?.ToString(), modified);
     }
+
+    private static readonly TimeSpan LastModifiedGrace = TimeSpan.FromSeconds(5);
 
     public void Dispose()
     {

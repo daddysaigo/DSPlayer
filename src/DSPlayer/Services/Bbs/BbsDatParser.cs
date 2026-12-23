@@ -4,27 +4,41 @@ using System.Text.RegularExpressions;
 
 namespace DSPlayer.Services.Bbs;
 
-public static class BbsDatParser
+public static partial class BbsDatParser
 {
     // 2ch-style: <dt>1 ：name：date</dt><dd>body</dd>
     // Shitaraba: <dt ...><a>1</a>：name：date</dt><dd>body</dd>
-    private static readonly Regex HtmlDtDd = new(
-        @"(?is)<dt[^>]*>\s*(?:<a[^>]*>)?\s*(?<num>\d+)\s*(?:</a>)?\s*：(?<header>.*?)</dt>\s*<dd[^>]*>(?<body>.*?)</dd>",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"(?is)<dt[^>]*>\s*(?:<a[^>]*>)?\s*(?<num>\d+)\s*(?:</a>)?\s*：(?<header>.*?)</dt>\s*<dd[^>]*>(?<body>.*?)</dd>")]
+    private static partial Regex HtmlDtDd();
 
-    private static readonly Regex StripTags = new(
-        @"<[^>]+>",
-        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    [GeneratedRegex(@"<[^>]+>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex StripTags();
 
     // shitaraba subject.txt: 1786107484.cgi,6157 はよPC買え(577)
-    private static readonly Regex SubjectLineShitaraba = new(
-        @"^(?<id>\d+)\.cgi,(?<title>.*?)\((?<count>\d+)\)\s*$",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"^(?<id>\d+)\.cgi,(?<title>.*?)\((?<count>\d+)\)\s*$")]
+    private static partial Regex SubjectLineShitaraba();
 
     // 2ch-style subject.txt: 1786069077.dat<>title (265)
-    private static readonly Regex SubjectLineTwoch = new(
-        @"^(?<id>\d+)\.dat<>(?<title>.*?)\s*\((?<count>\d+)\)\s*$",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"^(?<id>\d+)\.dat<>(?<title>.*?)\s*\((?<count>\d+)\)\s*$")]
+    private static partial Regex SubjectLineTwoch();
+
+    [GeneratedRegex(@"<br\s*/?>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BrTag();
+
+    [GeneratedRegex(@"</?div[^>]*>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex DivTag();
+
+    [GeneratedRegex(@"</p>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex EndPTag();
+
+    [GeneratedRegex(@"[ \t]+\n")]
+    private static partial Regex TrailingBlanks();
+
+    [GeneratedRegex(@"\n{3,}")]
+    private static partial Regex ManyNewlines();
+
+    [GeneratedRegex(@"charset\s*=\s*[""']?(?<c>[\w-]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex MetaCharset();
 
     public static IReadOnlyList<BbsPost> ParseTwochDat(string datText)
     {
@@ -110,7 +124,7 @@ public static class BbsDatParser
     public static IReadOnlyList<BbsPost> ParseHtmlThread(string html)
     {
         var posts = new List<BbsPost>();
-        foreach (Match m in HtmlDtDd.Matches(html))
+        foreach (Match m in HtmlDtDd().Matches(html))
         {
             if (!int.TryParse(m.Groups["num"].Value, out var num))
                 continue;
@@ -161,7 +175,7 @@ public static class BbsDatParser
 
             var trimmed = line.Trim();
 
-            var m2 = SubjectLineTwoch.Match(trimmed);
+            var m2 = SubjectLineTwoch().Match(trimmed);
             if (m2.Success)
             {
                 list.Add(new BbsSubjectEntry(
@@ -171,7 +185,7 @@ public static class BbsDatParser
                 continue;
             }
 
-            var m = SubjectLineShitaraba.Match(trimmed);
+            var m = SubjectLineShitaraba().Match(trimmed);
             if (m.Success)
             {
                 list.Add(new BbsSubjectEntry(
@@ -255,18 +269,18 @@ public static class BbsDatParser
             return "";
 
         var t = html;
-        t = Regex.Replace(t, @"(?i)<br\s*/?>", "\n");
-        t = Regex.Replace(t, @"(?i)</?div[^>]*>", "\n");
-        t = Regex.Replace(t, @"(?i)</p>", "\n");
+        t = BrTag().Replace(t, "\n");
+        t = DivTag().Replace(t, "\n");
+        t = EndPTag().Replace(t, "\n");
         t = StripHtml(t);
         t = DecodeEntities(t);
-        t = Regex.Replace(t, @"[ \t]+\n", "\n");
-        t = Regex.Replace(t, @"\n{3,}", "\n\n");
+        t = TrailingBlanks().Replace(t, "\n");
+        t = ManyNewlines().Replace(t, "\n\n");
         return t.Trim();
     }
 
     public static string StripHtml(string s) =>
-        string.IsNullOrEmpty(s) ? "" : StripTags.Replace(s, "");
+        string.IsNullOrEmpty(s) ? "" : StripTags().Replace(s, "");
 
     public static string DecodeEntities(string s)
     {
@@ -288,7 +302,7 @@ public static class BbsDatParser
         // HTML meta charset
         var headLen = Math.Min(bytes.Length, 2048);
         var head = Encoding.ASCII.GetString(bytes, 0, headLen);
-        var m = Regex.Match(head, @"charset\s*=\s*[""']?(?<c>[\w-]+)", RegexOptions.IgnoreCase);
+        var m = MetaCharset().Match(head);
         if (m.Success)
         {
             var resolved = TryGetEncoding(m.Groups["c"].Value);

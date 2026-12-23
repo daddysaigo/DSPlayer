@@ -6,17 +6,30 @@ namespace DSPlayer.Services.Bbs;
 /// PCRPlayer.xml &lt;board&gt;&lt;message&gt; rules ported for plain text bodies
 /// (after HTML→text conversion, &lt;br&gt; is already newline).
 /// </summary>
-public static class BbsMessageNormalizer
+public static partial class BbsMessageNormalizer
 {
     // Continuous w/ｗ (not part of identifiers)
-    private static readonly Regex WwCollapse = new(
-        @"[wWｗＷ]{2,}(?![A-Za-z0-9_%&\-/=])",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"[wWｗＷ]{2,}(?![A-Za-z0-9_%&\-/=])")]
+    private static partial Regex WwCollapse();
 
     // 3+ newlines → 2 (one blank line)
-    private static readonly Regex MultiBlank = new(
-        @"\n[ \t\u3000]*\n(?:[ \t\u3000]*\n)+",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"\n[ \t\u3000]*\n(?:[ \t\u3000]*\n)+")]
+    private static partial Regex MultiBlank();
+
+    [GeneratedRegex(@"^(?:[ \t\u3000]*\n)+")]
+    private static partial Regex LeadingBlankLines();
+
+    [GeneratedRegex(@"(?:\n[ \t\u3000]*)+$")]
+    private static partial Regex TrailingBlankLines();
+
+    [GeneratedRegex(@"\n[ \t\u3000]+")]
+    private static partial Regex LineIndent();
+
+    [GeneratedRegex(@"[ \t\u3000]+\n")]
+    private static partial Regex LineTail();
+
+    [GeneratedRegex(@"[ \t\u3000]+$", RegexOptions.Multiline)]
+    private static partial Regex LineEndBlanks();
 
     /// <summary>
     /// Apply PCRPlayer-compatible cleanup. Safe on already-clean text.
@@ -29,20 +42,20 @@ public static class BbsMessageNormalizer
         var s = text.Replace("\r\n", "\n").Replace('\r', '\n');
 
         // Leading blank lines
-        s = Regex.Replace(s, @"^(?:[ \t\u3000]*\n)+", "");
+        s = LeadingBlankLines().Replace(s, "");
         // Trailing blank lines
-        s = Regex.Replace(s, @"(?:\n[ \t\u3000]*)+$", "");
+        s = TrailingBlankLines().Replace(s, "");
 
         // Spaces after newline / end of line
-        s = Regex.Replace(s, @"\n[ \t\u3000]+", "\n");
-        s = Regex.Replace(s, @"[ \t\u3000]+\n", "\n");
-        s = Regex.Replace(s, @"[ \t\u3000]+$", "", RegexOptions.Multiline);
+        s = LineIndent().Replace(s, "\n");
+        s = LineTail().Replace(s, "\n");
+        s = LineEndBlanks().Replace(s, "");
 
         // Collapse 2+ blank lines to one blank line
-        s = MultiBlank.Replace(s, "\n\n");
+        s = MultiBlank().Replace(s, "\n\n");
 
         // Continuous w → ｗｗｗ
-        s = WwCollapse.Replace(s, "ｗｗｗ");
+        s = WwCollapse().Replace(s, "ｗｗｗ");
 
         return s.Trim();
     }

@@ -3,19 +3,18 @@ using System.Text.RegularExpressions;
 namespace DSPlayer.Services.Bbs;
 
 /// <summary>Extract 2ch / したらば poster IDs from a date+ID field.</summary>
-public static class BbsPosterId
+public static partial class BbsPosterId
 {
     // ID:Ab12+./  /  ID:SNnL3gbc00  /  ID:xxxx???
-    private static readonly Regex IdToken = new(
-        @"\bID:([0-9A-Za-z+/.]{2,}\?{0,3})",
-        RegexOptions.Compiled);
+    [GeneratedRegex(@"\bID:([0-9A-Za-z+/.]{2,}\?{0,3})")]
+    private static partial Regex IdToken();
 
     public static string? Extract(string? dateId)
     {
         if (string.IsNullOrWhiteSpace(dateId))
             return null;
 
-        var m = IdToken.Match(dateId);
+        var m = IdToken().Match(dateId);
         if (!m.Success)
             return null;
 
@@ -32,7 +31,7 @@ public static class BbsPosterId
         if (string.IsNullOrWhiteSpace(dateId))
             return "";
 
-        var m = IdToken.Match(dateId);
+        var m = IdToken().Match(dateId);
         if (!m.Success)
             return dateId.Trim();
 

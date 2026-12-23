@@ -196,10 +196,7 @@ public static class CommentImageLoader
     {
         try
         {
-            var dispatcher = System.Windows.Application.Current?.Dispatcher;
-            if (dispatcher is not null && !dispatcher.CheckAccess())
-                return dispatcher.Invoke(() => DecodeGif(sourceUrl, bytes));
-
+            // Runs on the download thread: decoder and frames stay on it, and only frozen bitmaps leave.
             using var ms = new MemoryStream(bytes, writable: false);
             var decoder = new GifBitmapDecoder(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
             if (decoder.Frames.Count == 0)
